@@ -1013,9 +1013,22 @@ func (p *parser) parseSchemaObject(pkgPath, pkgName, typeName string) (*SchemaOb
 		pkgPath, pkgName = guessPkgPath, guessPkgName
 	}
 
-	if astIdent, ok := typeSpec.Type.(*ast.Ident); ok {
-		_ = astIdent
-	} else if astStructType, ok := typeSpec.Type.(*ast.StructType); ok {
+	// Follow local type declarations while keeping the original schema ID.
+	seen := make(map[*ast.TypeSpec]bool)
+	for !seen[typeSpec] {
+		ident, ok := typeSpec.Type.(*ast.Ident)
+		if !ok {
+			break
+		}
+		seen[typeSpec] = true
+		next, ok := p.getTypeSpec(pkgPath, pkgName, ident.Name)
+		if !ok {
+			break
+		}
+		typeSpec = next
+	}
+
+	if astStructType, ok := typeSpec.Type.(*ast.StructType); ok {
 		schemaObject.Type = "object"
 		if astStructType.Fields != nil {
 			p.parseSchemaPropertiesFromStructFields(pkgPath, pkgName, &schemaObject, astStructType.Fields.List)
@@ -1285,7 +1298,7 @@ astFieldsLoop:
 				}
 			} else if len(fieldSchema.Ref) != 0 && len(fieldSchema.ID) != 0 {
 				refSchema, ok := p.KnownIDSchema[fieldSchema.ID]
-				if ok {
+				if ok && refSchema.Properties != nil {
 					for _, propertyName := range refSchema.Properties.Keys() {
 						refPropertySchema, _ := refSchema.Properties.Get(propertyName)
 						_, disabled := structSchema.DisabledFieldNames[refPropertySchema.(*SchemaObject).FieldName]
